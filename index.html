@@ -121,20 +121,24 @@
   <!-- 耳年齢モード -->
   <div id="paneEar" class="hidden">
     <div class="panel">
-      <div class="note" style="color:#ffd166;font-size:13px">イヤホン推奨。始める前に端末の音量を小さめにし、最初の 8000 Hz が無理なく聞こえる程度に合わせてください。大きな音量で試さないでください。</div>
+      <div class="note" style="color:#ffd166;font-size:13px">イヤホン推奨。始める前に端末の音量を小さめにし、8000 Hz が無理なく聞こえる程度に合わせてください。大きな音量で試さないでください。</div>
       <div class="row"><label>音量</label><input type="range" id="earVol" min="1" max="100" value="20"><span class="val" id="earVolV"></span></div>
-      <div id="earFreq" style="font:600 30px ui-monospace,Menlo,monospace;text-align:center;margin:12px 0 4px">---- Hz</div>
-      <div id="earStep" class="note" style="text-align:center;margin-bottom:10px">「開始」を押すと 8000 Hz から順に音が鳴ります</div>
-      <div class="btns" style="justify-content:center">
-        <button class="btn primary" id="earStart">開始</button>
-        <button class="btn" id="earReplay" disabled>もう一度鳴らす</button>
+      <div style="text-align:center;margin:14px 0 6px">
+        <div id="earFreq" style="font:600 32px ui-monospace,Menlo,monospace">8000 Hz</div>
+        <div style="margin-top:4px;color:var(--muted)">耳年齢</div>
+        <div id="earAge" style="font:700 30px system-ui,sans-serif;color:var(--c1)">--</div>
+        <div id="earAgeSub" class="note"></div>
+      </div>
+      <div class="row"><label>周波数</label><input type="range" id="earF" min="8000" max="20000" step="50" value="8000"></div>
+      <div class="btns" style="justify-content:center;margin-top:6px">
+        <button class="btn primary" id="earSweep">自動で上げる</button>
+        <button class="btn" id="earTone">音を鳴らす</button>
       </div>
       <div class="btns" style="justify-content:center;margin-top:8px">
-        <button class="btn" id="earYes" disabled style="min-width:120px">聞こえた</button>
-        <button class="btn" id="earNo" disabled style="min-width:120px">聞こえない</button>
+        <button class="btn" id="earStop" disabled style="min-width:220px;border-color:#ff8a80;color:#ffb4a8">聞こえなくなった！</button>
       </div>
       <div id="earResult" style="text-align:center;margin-top:14px;font-size:16px;min-height:1.4em"></div>
-      <div class="note" style="margin-top:10px">目安：8000 Hz 60代〜／10000 Hz 50代／12000 Hz 40代／14000 Hz 30代／15000 Hz 20代後半／16000 Hz 20代前半／17000 Hz 10代後半／18000 Hz 以上 10代</div>
+      <div class="note" style="margin-top:10px">「自動で上げる」で 8000 Hz から少しずつ高くなり、それに合わせて耳年齢も変わります。聞こえなくなった瞬間にボタンを押してください。スライダーを動かして手動で確かめることもできます。</div>
       <div class="note">遊び用の目安で、医療的な聴力検査ではありません。スマホのスピーカーは高い音が出にくいため、結果が実際より上の年齢になることがあります。</div>
     </div>
   </div>
@@ -162,7 +166,7 @@
     W = Math.round(r.width * dpr); H = Math.round(r.width * 0.8 * dpr);
     cv.width = W; cv.height = H;
     if (mode === 'gen') drawGen();
-    if (mode === 'ear') drawEar(earIdx>=0 && earIdx<EAR.length ? EAR[earIdx][0] : 0);
+    if (mode === 'ear') drawEar(earF);
   }
   window.addEventListener('resize', resize);
 
@@ -476,78 +480,96 @@
   function gcd(a,b){ return b ? gcd(b, a%b) : a; }
 
   // ---------- 耳年齢 ----------
-  const EAR = [
-    [8000,'60代以上'],[10000,'50代'],[12000,'40代'],[14000,'30代'],[15000,'20代後半'],
-    [16000,'20代前半'],[17000,'10代後半'],[18000,'10代'],[19000,'10代'],[20000,'10代前半']
-  ];
-  let earIdx = -1, earBest = -1, earOsc = null, earGain = null;
-  bindRange('earVol', v => v + '%');
+  // 聞こえる最高周波数 → 年齢の目安（間は直線補間）
+  const EARMAP = [[8000,70],[10000,60],[12000,50],[13000,45],[14000,40],[15000,32],[16000,25],[17000,20],[18000,16],[19000,13],[20000,10]];
+  const EAR_MIN = 8000, EAR_MAX = 20000, SWEEP_RATE = 250; // Hz/秒
+  function earAgeOf(f){
+    if (f <= EARMAP[0][0]) return EARMAP[0][1];
+    for (let i=1;i<EARMAP.length;i++){
+      const [f1,a1] = EARMAP[i];
+      if (f <= f1){ const [f0,a0] = EARMAP[i-1]; return a0 + (a1-a0)*(f-f0)/(f1-f0); }
+    }
+    return EARMAP[EARMAP.length-1][1];
+  }
+  function ageLabel(a){
+    if (a >= 65) return '60代以上';
+    if (a < 12) return '10歳前後';
+    const d = Math.floor(a/10)*10, r = a - d;
+    return `${d}代${r < 4 ? '前半' : r < 7 ? '半ば' : '後半'}`;
+  }
+  let earF = EAR_MIN, earOsc = null, earGain = null, sweeping = false, sweepRaf = 0, sweepLast = 0;
+  bindRange('earVol', v => v + '%', () => { if (earGain) earGain.gain.setTargetAtTime(earVolume(), actx.currentTime, 0.03); });
   function earVolume(){ const v = +$('earVol').value/100; return v*v*0.5; }
+  function earUpdate(){
+    $('earF').value = earF;
+    $('earFreq').textContent = Math.round(earF) + ' Hz';
+    const a = Math.round(earAgeOf(earF));
+    $('earAge').textContent = ageLabel(a);
+    $('earAgeSub').textContent = `（約${a}歳相当）`;
+    if (earOsc) earOsc.frequency.setTargetAtTime(earF, actx.currentTime, 0.01);
+    if (mode === 'ear') drawEar(earF);
+  }
+  function toneOn(){
+    if (earOsc) return;
+    ensureCtx();
+    const t = actx.currentTime;
+    earOsc = actx.createOscillator(); earOsc.type = 'sine'; earOsc.frequency.value = earF;
+    earGain = actx.createGain(); earGain.gain.setValueAtTime(0, t);
+    earGain.gain.linearRampToValueAtTime(earVolume(), t + 0.08);
+    earOsc.connect(earGain); earGain.connect(actx.destination); earOsc.start(t);
+    $('earTone').textContent = '音を止める'; $('earTone').classList.add('on');
+    $('earStop').disabled = false;
+  }
   function stopEar(){
+    sweepOff();
     if (earOsc){
       const o = earOsc, g = earGain, t = actx.currentTime;
       g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, 0.02);
       setTimeout(() => { try{o.stop();}catch(e){} o.disconnect(); g.disconnect(); }, 150);
     }
     earOsc = earGain = null;
+    $('earTone').textContent = '音を鳴らす'; $('earTone').classList.remove('on');
+    $('earStop').disabled = true;
   }
-  function playEar(f){
-    ensureCtx(); stopEar();
-    const t = actx.currentTime, v = earVolume();
-    earOsc = actx.createOscillator(); earOsc.type = 'sine'; earOsc.frequency.value = f;
-    earGain = actx.createGain(); earGain.gain.setValueAtTime(0, t);
-    earGain.gain.linearRampToValueAtTime(v, t + 0.08);
-    earGain.gain.setValueAtTime(v, t + 1.6);
-    earGain.gain.linearRampToValueAtTime(0, t + 1.7);
-    earOsc.connect(earGain); earGain.connect(actx.destination);
-    earOsc.start(t); earOsc.stop(t + 1.75);
-    const o = earOsc; o.onended = () => { o.disconnect(); if (earOsc === o){ earOsc = earGain = null; } };
-    drawEar(f);
+  function sweepOff(){
+    sweeping = false; cancelAnimationFrame(sweepRaf);
+    $('earSweep').textContent = '自動で上げる'; $('earSweep').classList.remove('on');
   }
+  function sweepLoop(t){
+    if (!sweeping) return;
+    earF = Math.min(EAR_MAX, earF + (t - sweepLast)/1000 * SWEEP_RATE); sweepLast = t;
+    earUpdate();
+    if (earF >= EAR_MAX){ earDone(true); return; }
+    sweepRaf = requestAnimationFrame(sweepLoop);
+  }
+  function earDone(reachedTop){
+    const f = Math.round(earF/50)*50, a = Math.round(earAgeOf(f));
+    stopEar();
+    $('earResult').innerHTML = reachedTop
+      ? `最後（${EAR_MAX} Hz）まで聞こえました！<br>耳年齢の目安：<b style="color:var(--c1);font-size:20px">${ageLabel(a)}</b>`
+      : `聞こえた最高周波数 <b>${f} Hz</b><br>耳年齢の目安：<b style="color:var(--c1);font-size:20px">${ageLabel(a)}</b>（約${a}歳相当）`;
+  }
+  $('earSweep').onclick = () => {
+    if (sweeping){ sweepOff(); return; }
+    if (earF >= EAR_MAX) earF = EAR_MIN;
+    $('earResult').textContent = '';
+    toneOn(); earUpdate();
+    sweeping = true; sweepLast = performance.now();
+    $('earSweep').textContent = '一時停止'; $('earSweep').classList.add('on');
+    sweepRaf = requestAnimationFrame(sweepLoop);
+  };
+  $('earTone').onclick = () => { if (earOsc) stopEar(); else { toneOn(); earUpdate(); } };
+  $('earStop').onclick = () => earDone(false);
+  $('earF').addEventListener('input', () => { sweepOff(); earF = +$('earF').value; $('earResult').textContent = ''; earUpdate(); });
   function drawEar(f){
     grid();
-    if (!f){ $('ro1').textContent = '耳年齢チェック'; $('ro2').textContent = ''; return; }
     const tdiv = 0.0001, span = tdiv*DIVX, n = 3000, pts = [];
     for (let k=0;k<=n;k++){ const t = k/n*span; pts.push(k/n*W, H/2 - Math.sin(2*Math.PI*f*t)*3*H/DIVY); }
     trace('#7CFF8A', pts);
-    $('ro1').textContent = `正弦波 ${fmtF(f)}`;
+    $('ro1').textContent = `正弦波 ${fmtF(f)}${earOsc ? '  ♪' : ''}`;
     $('ro2').textContent = `${fmtT(tdiv)}/div`;
   }
-  function earAsk(){
-    const f = EAR[earIdx][0];
-    $('earFreq').textContent = f + ' Hz';
-    $('earStep').textContent = `${earIdx+1} / ${EAR.length}　聞こえたら「聞こえた」を押してください`;
-    playEar(f);
-  }
-  function earFinish(){
-    stopEar();
-    ['earYes','earNo','earReplay'].forEach(id => $(id).disabled = true);
-    $('earStart').textContent = 'もう一度';
-    if (earBest < 0){
-      $('earFreq').textContent = '---- Hz';
-      drawEar(0);
-      $('earResult').innerHTML = '8000 Hz が聞こえませんでした。<br>音量を少し上げるか、イヤホンで試してください。';
-    } else {
-      const [f, age] = EAR[earBest];
-      $('earFreq').textContent = f + ' Hz';
-      drawEar(f);
-      $('earResult').innerHTML = `聞こえた最高周波数 <b>${f} Hz</b><br>耳年齢の目安：<b style="color:var(--c1);font-size:20px">${age}</b>`;
-    }
-    $('earStep').textContent = '結果';
-  }
-  $('earStart').onclick = () => {
-    earIdx = 0; earBest = -1;
-    $('earResult').textContent = '';
-    ['earYes','earNo','earReplay'].forEach(id => $(id).disabled = false);
-    $('earStart').textContent = '最初から';
-    earAsk();
-  };
-  $('earReplay').onclick = () => { if (earIdx >= 0 && earIdx < EAR.length) playEar(EAR[earIdx][0]); };
-  $('earYes').onclick = () => {
-    earBest = earIdx; earIdx++;
-    if (earIdx >= EAR.length) earFinish(); else earAsk();
-  };
-  $('earNo').onclick = earFinish;
+  earUpdate();
 
   // ---------- タブ ----------
   function setMode(m){
@@ -561,7 +583,7 @@
     cancelAnimationFrame(raf); cancelAnimationFrame(animRaf);
     if (m!=='ear' && actx) stopEar();
     if (m==='in'){ stopSound(); paused || !analyser ? drawIn(true) : startLoop(); }
-    else if (m==='ear'){ stopSound(); drawEar(earIdx>=0 && earIdx<EAR.length ? EAR[earIdx][0] : (earBest>=0 ? EAR[earBest][0] : 0)); }
+    else if (m==='ear'){ stopSound(); drawEar(earF); }
     else { drawGen(); if (anim){ lastT = performance.now(); animRaf = requestAnimationFrame(animLoop); } }
   }
   $('tabIn').onclick = () => setMode('in');
