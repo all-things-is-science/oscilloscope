@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>チューナー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a stage tool — direct, readable at arm's length, nothing decorative
+   IDEA: a red pedal tuner on the floor: metal housing, black screen, needle and LEDs
+   PICTURE: the live needle dial with the note name, filling the first screen
+   COLOUR and TYPE: pedal red housing, black screen, green in-tune LED, red flat/sharp; Barlow Condensed readouts, Barlow body
+   LAYOUT: full-width red band with the screen centred, controls in one calm column below */
+:root{color-scheme:light dark;--bg:light-dark(#f4f2ef,#111);--ink:light-dark(#1a1a1a,#efece7);--mut:light-dark(#5d5952,#a39e96);--line:light-dark(#d8d3cb,#2f2e2c);--card:light-dark(#fff,#1c1b1a);--red:light-dark(#c3142c,#8c0f21);--acc:light-dark(#c3142c,#e0293f);--scr:#121314;--on:#36d67f;--warn:#ff5252}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.in{max-width:560px;margin:0 auto;display:grid;gap:14px}
+h1,h2{font-family:"Barlow Condensed",system-ui,"Hiragino Sans",sans-serif;font-weight:700;line-height:1.05;margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,.file:focus-within{outline:3px solid #4da3ff;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<section class="band dev">
+<style>
+.dev{background:var(--red);color:#fff;padding-block:18px 30px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.head h1{font-size:32px}
+.pill{font-size:14px;padding:4px 12px;border-radius:99px;background:rgba(0,0,0,.28);white-space:nowrap}
+.pill.live::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--on);margin-right:6px;vertical-align:1px}
+.screen{background:var(--scr);border-radius:18px;padding:16px 16px 20px;color:#f2f2f2;text-align:center;box-shadow:inset 0 2px 0 rgba(255,255,255,.07),0 8px 0 rgba(0,0,0,.28),0 18px 30px rgba(0,0,0,.25)}
+#dial{width:100%;height:auto;display:block}
+#dial .tk{stroke:#7c7c7c;stroke-width:2}
+#dial .maj{stroke:#e8e8e8;stroke-width:3}
+#dial .tl{fill:#a0a0a0;font:600 15px "Barlow Condensed",sans-serif;text-anchor:middle;dominant-baseline:middle}
+#dial .zone{fill:none;stroke:var(--on);stroke-width:7;stroke-linecap:round;opacity:.35}
+#dial.ok .zone{opacity:1}
+#needle line{stroke:#fff;stroke-width:3.5;stroke-linecap:round}
+#dial.ok #needle line{stroke:var(--on)}
+#dial.idle #needle line{stroke:#5c5c5c}
+#needle circle{fill:#2a2a2a;stroke:#fff;stroke-width:2}
+.leds{display:flex;justify-content:center;gap:28px;margin-top:-4px}
+.led{width:48px;height:30px;border-radius:8px;background:#2a2b2d;color:#8a8a8a;display:grid;place-items:center;font:700 19px "Barlow Condensed",sans-serif}
+.led.on{background:var(--warn);color:#fff;box-shadow:0 0 16px var(--warn)}
+.led.c.on{background:var(--on);color:#06220f;box-shadow:0 0 16px var(--on)}
+.note{font:700 clamp(84px,24vw,128px)/1 "Barlow Condensed",sans-serif;margin-top:10px}
+.note sub{font-size:.34em;vertical-align:baseline;margin-left:3px;color:#9a9a9a}
+.note.ok{color:var(--on)}
+.jp{font-size:17px;color:#bdbdbd;min-height:1.5em}
+.msg{font-size:18px;font-weight:600;min-height:1.5em;margin:6px 0 10px}
+.nums{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 18px;font:500 20px "Barlow Condensed",system-ui,sans-serif;color:#bbb;font-variant-numeric:tabular-nums}
+.nums span{white-space:nowrap}
+.err{background:rgba(0,0,0,.3);border-radius:12px;padding:12px 14px;font-size:15px;margin:0}
+.go{min-height:54px;border:0;border-radius:14px;background:#fff;color:#a8112a;font:700 21px "Barlow Condensed",system-ui,"Hiragino Sans",sans-serif}
+.go.on{background:rgba(0,0,0,.3);color:#fff}
+</style>
+<div class="in">
+  <div class="head"><h1>チューナー</h1><span class="pill" id="st">マイク オフ</span></div>
+  <div class="screen">
+    <svg id="dial" class="idle" viewBox="0 0 320 180" role="img" aria-label="音程のずれを示すメーター">
+      <g id="ticks"></g>
+      <g id="needle"><line x1="160" y1="168" x2="160" y2="36"/><circle cx="160" cy="168" r="9"/></g>
+    </svg>
+    <div class="leds"><span class="led f" id="lf">♭</span><span class="led c" id="lc">●</span><span class="led s" id="ls">♯</span></div>
+    <div class="note" id="note">—</div>
+    <div class="jp" id="jp"></div>
+    <p class="msg" id="msg">「マイクを開始」を押してください</p>
+    <div class="nums"><span id="hz">— Hz</span><span id="ct">± — セント</span><span id="tg"></span></div>
+  </div>
+  <p class="err" id="err" hidden></p>
+  <button class="go" id="go">マイクを開始</button>
+</div>
+</section>
+
+<section class="band ctl">
+<style>
+.ctl h2{font-size:24px;margin-top:10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:0 15px;border-radius:99px;border:1px solid var(--line);background:var(--card)}
+.chip[aria-checked=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.strs{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:8px}
+.str{min-height:68px;border-radius:12px;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;align-content:center;gap:2px;padding:6px}
+.str b{font:700 28px/1 "Barlow Condensed",sans-serif}
+.str sub{font-size:.55em;color:var(--mut);vertical-align:baseline}
+.str small{font-size:13px;color:var(--mut)}
+.str.act{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.str.lock{background:var(--acc);border-color:var(--acc);color:#fff}
+.str.lock sub,.str.lock small{color:#ffe1e5}
+.strs.kal{grid-template-columns:minmax(0,1fr);gap:6px;padding:12px 6px;border-radius:16px;background:light-dark(#d6bb8f,#4a3826)}
+.krow{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:3px;align-items:start;border-top:10px solid #4d5258;border-radius:3px}
+.kcap{margin:0;font-size:13px;color:light-dark(#4a3826,#e6d3b5)}
+.tine{min-height:0;height:var(--h);padding:0 0 8px;border:0;border-radius:0 0 10px 10px;align-content:end;gap:0;background:linear-gradient(90deg,#8f959c,#f1f3f5 45%,#aab0b7);color:#1a1a1a}
+.tine i{font-style:normal;font-size:10px;line-height:1;height:10px;letter-spacing:-1px}
+.tine b{font-size:21px}
+.tine small{font:500 13px "Barlow Condensed",sans-serif;color:#3a3a3a}
+.up .tine{background:linear-gradient(90deg,#3e4349,#858b92 45%,#50565d);color:#fff}
+.up .tine b{font-size:16px}
+.up .tine small{color:#e6e6e6}
+.tine.act{box-shadow:inset 0 0 0 3px var(--acc)}
+.tine.lock{background:var(--acc);color:#fff}
+.tine.lock small{color:#ffe1e5}
+@media(max-width:440px){.tine small{display:none}.krow{gap:2px}.strs.kal{padding-inline:4px}.up .tine b{font-size:14px}}
+.hint{font-size:14px;color:var(--mut);margin:0}
+.cal{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cal button{min-width:48px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:20px}
+.cal output{font:600 24px "Barlow Condensed",sans-serif;min-width:8.5ch;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cal .txt{font-size:15px;padding:0 14px}
+.file{display:inline-flex;align-items:center;justify-content:center;justify-self:start;min-height:48px;padding:0 20px;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:600;cursor:pointer;position:relative}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:16px}
+.res{margin:0;font-size:15px;min-height:1.5em}
+</style>
+<div class="in">
+  <h2>楽器</h2>
+  <div class="chips" id="inst" role="radiogroup" aria-label="楽器"></div>
+  <div class="strs" id="strs"></div>
+  <p class="hint" id="shint">弦（カリンバはキー）をタップすると基準音が鳴り、その音に固定します。固定中のものをもう一度タップすると自動判定に戻ります。</p>
+
+  <h2>基準ピッチ</h2>
+  <div class="cal"><button id="am" aria-label="1Hz下げる">−</button><output id="a4">A4 = 440 Hz</output><button id="ap" aria-label="1Hz上げる">＋</button><button class="txt" id="ar">440に戻す</button></div>
+  <p class="hint">ピアノや他の楽器に合わせる時は、相手のA（ラ）の周波数に合わせます。</p>
+
+  <h2>録音から測る</h2>
+  <p class="hint">マイクが使えない時用です。1音だけを2〜3秒鳴らした録音ファイルを選ぶと、音程を判定します。</p>
+  <label class="file">録音ファイルを選ぶ<input type="file" id="fi" accept="audio/*"></label>
+  <p class="res" id="fres"></p>
+</div>
+</section>
+
+<script>
+{
+const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+const JP=['ド','ド♯','レ','レ♯','ミ','ファ','ファ♯','ソ','ソ♯','ラ','ラ♯','シ'];
+const K17=[60,62,64,65,67,69,71,72,74,76,77,79,81,83,84,86,88];
+const INST=[
+  {id:'chr',n:'クロマチック',s:[]},
+  {id:'gt',n:'ギター',s:[40,45,50,55,59,64]},
+  {id:'dd',n:'ギター ドロップD',s:[38,45,50,55,59,64]},
+  {id:'hs',n:'ギター 半音下げ',s:[39,44,49,54,58,63]},
+  {id:'ba',n:'ベース 4弦',s:[28,33,38,43]},
+  {id:'uk',n:'ウクレレ',s:[67,60,64,69]},
+  {id:'vn',n:'バイオリン',s:[55,62,69,76]},
+  {id:'kb',n:'カリンバ 17キー',s:K17,k:[{s:K17}]},
+  /* 34-key chromatic: lower row C major, upper row C♯ major (one semitone above each lower tine) */
+  {id:'kb34',n:'カリンバ 34キー',s:[...K17,...K17.map(m=>m+1)],k:[{s:K17.map(m=>m+1),sh:true},{s:K17}]}
+];
+const JN={0:'1',2:'2',4:'3',5:'4',7:'5',9:'6',11:'7'};
+/* kalimba layout: lowest tine in the centre, then alternating left/right */
+const kalOrder=s=>{const a=[...s].sort((x,y)=>x-y),L=[],Rt=[];a.forEach((m,i)=>{if(i)(i%2?L:Rt).push(m)});return{a,o:[...L.reverse(),a[0],...Rt]}};
+const $=id=>document.getElementById(id);
+const pc=m=>(m%12+12)%12, nm=m=>NAMES[pc(m)], oc=m=>Math.floor(m/12)-1;
+let st={};try{st=JSON.parse(localStorage.getItem('tuner1')||'{}')}catch(e){}
+let A4=+st.a4||440,inst=INST.find(i=>i.id===st.inst)||INST[1],lock=null;
+const save=()=>{try{localStorage.setItem('tuner1',JSON.stringify({a4:A4,inst:inst.id}))}catch(e){}};
+const hzOf=m=>A4*2**((m-69)/12);
+
+/* dial */
+const CX=160,CY=168,R=140;
+const pt=(c,r)=>{const a=(c*1.2-90)*Math.PI/180;return[(CX+r*Math.cos(a)).toFixed(1),(CY+r*Math.sin(a)).toFixed(1)]};
+{
+  const [x1,y1]=pt(-5,148),[x2,y2]=pt(5,148);
+  let s=`<path class="zone" d="M${x1} ${y1}A148 148 0 0 1 ${x2} ${y2}"/>`;
+  for(let c=-50;c<=50;c+=5){
+    const big=c%25==0,mid=c%10==0,[a,b]=pt(c,R-(big?20:mid?13:8)),[d,e]=pt(c,R);
+    s+=`<line class="tk${big?' maj':''}" x1="${a}" y1="${b}" x2="${d}" y2="${e}"/>`;
+    if(big){const [lx,ly]=pt(c,R-36);s+=`<text class="tl" x="${lx}" y="${ly}">${c>0?'+'+c:c<0?'−'+(-c):'0'}</text>`}
+  }
+  $('ticks').innerHTML=s;
+}
+
+/* pitch detection: McLeod normalized square difference */
+function detect(buf,sr){
+  const d=sr>=40000?2:1,n=buf.length/d|0,x=new Float32Array(n);let rms=0;
+  for(let i=0;i<n;i++){let s=0;for(let k=0;k<d;k++)s+=buf[i*d+k];x[i]=s/d;rms+=x[i]*x[i]}
+  if(Math.sqrt(rms/n)<0.006)return null;
+  const fs=sr/d,maxL=Math.min(n-2,Math.ceil(fs/30)),minL=Math.floor(fs/1400),ns=new Float32Array(maxL+1);
+  let m=0;for(let i=0;i<n;i++)m+=2*x[i]*x[i];
+  for(let t=0;t<=maxL;t++){
+    if(t>0)m-=x[t-1]*x[t-1]+x[n-t]*x[n-t];
+    let r=0;for(let i=0,L=n-t;i<L;i++)r+=x[i]*x[i+t];
+    ns[t]=m>0?2*r/m:0;
+  }
+  const pk=[];let pos=false,bt=0;
+  for(let t=1;t<maxL;t++){
+    if(!pos&&ns[t-1]<=0&&ns[t]>0){pos=true;bt=0}
+    else if(pos&&ns[t]<=0){pos=false;if(bt)pk.push(bt)}
+    if(pos&&t>=minL&&(!bt||ns[t]>ns[bt]))bt=t;
+  }
+  if(!pk.length)return null;
+  let g=0;for(const t of pk)g=Math.max(g,ns[t]);
+  if(g<0.6)return null;
+  const T=pk.find(t=>ns[t]>=0.9*g),a=ns[T-1],b=ns[T],c=ns[T+1],den=a-2*b+c;
+  return{f:fs/(T+(den?0.5*(a-c)/den:0)),c:b};
+}
+/*detect-end*/
+
+let ctx,src,an,buf,stream,raf,wl,hist=[],last=0,dc=0,curT=NaN;
+const ensure=()=>{if(!ctx)ctx=new(window.AudioContext||window.webkitAudioContext)();if(ctx.state!=='running')ctx.resume().catch(()=>{});return ctx};
+const med=a=>{const s=[...a].sort((x,y)=>x-y);return s[s.length>>1]};
+const dial=$('dial'),ndl=$('needle'),note=$('note'),msg=$('msg'),leds=[$('lf'),$('lc'),$('ls')];
+const turn=()=>ndl.setAttribute('transform',`rotate(${(dc*1.2).toFixed(2)} ${CX} ${CY})`);
+
+function markStr(t){if(t===curT)return;curT=t;document.querySelectorAll('.str').forEach(b=>b.classList.toggle('act',+b.dataset.m===t))}
+
+function show(f,snap){
+  if(!f){
+    dial.classList.add('idle');dial.classList.remove('ok');note.classList.remove('ok');
+    note.textContent='—';$('jp').textContent='';$('hz').textContent='— Hz';$('ct').textContent='± — セント';$('tg').textContent='';
+    msg.textContent=stream?'音を鳴らしてください':'「マイクを開始」を押してください';
+    leds.forEach(l=>l.classList.remove('on'));dc+=(0-dc)*.15;turn();markStr(null);return;
+  }
+  const mi=69+12*Math.log2(f/A4),near=Math.round(mi);
+  const t=lock??(inst.s.length?inst.s.reduce((p,s)=>Math.abs(s-mi)<Math.abs(p-mi)?s:p):near);
+  const c=(mi-t)*100,cc=Math.max(-50,Math.min(50,c)),rc=Math.round(c),ok=Math.abs(c)<=5;
+  dc=snap?cc:dc+(cc-dc)*.3;turn();
+  dial.classList.remove('idle');dial.classList.toggle('ok',ok);note.classList.toggle('ok',ok);
+  note.innerHTML=`${nm(near)}<sub>${oc(near)}</sub>`;
+  $('jp').textContent=JP[pc(near)];
+  $('hz').textContent=f.toFixed(1)+' Hz';
+  $('ct').textContent=(rc>0?'+'+rc:rc<0?'−'+(-rc):'±0')+' セント';
+  $('tg').textContent=(inst.s.length||lock!==null)?`目標 ${nm(t)}${oc(t)}（${hzOf(t).toFixed(1)} Hz）`:'';
+  msg.textContent=ok?'ぴったり':c<0?(c<-50?'かなり低い — 上げて':'低い — 少し上げて'):(c>50?'かなり高い — 下げて':'高い — 少し下げて');
+  leds[0].classList.toggle('on',c<-5);leds[1].classList.toggle('on',ok);leds[2].classList.toggle('on',c>5);
+  markStr(inst.s.length?t:null);
+}
+
+function loop(){
+  raf=requestAnimationFrame(loop);
+  an.getFloatTimeDomainData(buf);
+  const r=detect(buf,ctx.sampleRate),now=performance.now();
+  if(r){hist.push(r.f);if(hist.length>5)hist.shift();last=now}
+  else if(now-last>600)hist=[];
+  show(hist.length?med(hist):null);
+}
+
+function fail(e){
+  const n=e&&e.name,m=$('err');m.hidden=false;
+  m.textContent=n==='NotFoundError'?'マイクが見つかりませんでした。下の「録音から測る」を使ってください。'
+    :n==='NotAllowedError'||n==='SecurityError'?'マイクを使えませんでした。ブラウザでマイクを許可してください。Claudeアプリ内の表示ではマイクが使えないため、その場合はブラウザで直接開くか、下の「録音から測る」を使ってください。'
+    :'この環境ではマイクを使えません。下の「録音から測る」を使ってください。';
+}
+
+async function start(){
+  if(stream){stop();return}
+  ensure();$('err').hidden=true;
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw{name:'NoMedia'};
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  }catch(e){stream=null;fail(e);return}
+  try{await ctx.resume()}catch(e){}
+  src=ctx.createMediaStreamSource(stream);an=ctx.createAnalyser();an.fftSize=4096;src.connect(an);buf=new Float32Array(an.fftSize);
+  hist=[];last=0;
+  $('go').textContent='マイクを停止';$('go').classList.add('on');$('st').textContent='マイク オン';$('st').classList.add('live');
+  try{if(navigator.wakeLock)wl=await navigator.wakeLock.request('screen')}catch(e){}
+  loop();
+}
+function stop(){
+  cancelAnimationFrame(raf);stream.getTracks().forEach(t=>t.stop());stream=null;
+  try{src.disconnect()}catch(e){}
+  try{wl&&wl.release()}catch(e){}wl=null;
+  hist=[];dc=0;
+  $('go').textContent='マイクを開始';$('go').classList.remove('on');$('st').textContent='マイク オフ';$('st').classList.remove('live');
+  show(null);
+}
+
+function tone(m){
+  try{
+    const c=ensure(),t=c.currentTime,o=c.createOscillator(),lp=c.createBiquadFilter(),g=c.createGain();
+    o.type='sawtooth';o.frequency.value=hzOf(m);lp.type='lowpass';lp.frequency.value=2200;
+    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.22,t+0.03);g.gain.exponentialRampToValueAtTime(0.0001,t+2.2);
+    o.connect(lp);lp.connect(g);g.connect(c.destination);o.start(t);o.stop(t+2.3);
+  }catch(e){}
+}
+
+function drawInst(){
+  $('inst').innerHTML=INST.map(i=>`<button class="chip" role="radio" aria-checked="${i===inst}" data-i="${i.id}">${i.n}</button>`).join('');
+  const has=inst.s.length>0;$('strs').hidden=!has;$('shint').hidden=!has;
+  $('strs').classList.toggle('kal',!!inst.k);
+  if(inst.k){
+    const two=inst.k.length>1,h0=two?72:96,hs=two?50:74;
+    $('strs').innerHTML=inst.k.map(r=>{
+      const {a,o}=kalOrder(r.s),n=a.length-1;
+      const keys=o.map(m=>{const b=r.sh?m-1:m;return `<button class="str tine${lock===m?' lock':''}" data-m="${m}" aria-pressed="${lock===m}" aria-label="${nm(m)}${oc(m)}" style="--h:${Math.round(h0+(n-a.indexOf(m))/n*hs)}px"><i>${'•'.repeat(Math.max(0,oc(b)-4))}</i><b>${(r.sh?'♯':'')+(JN[pc(b)]||nm(b))}</b><small>${nm(m)}${oc(m)}</small></button>`}).join('');
+      return `${two?`<p class="kcap">${r.sh?'上段（♯）':'下段'}</p>`:''}<div class="krow${r.sh?' up':''}" style="--n:${a.length}">${keys}</div>`;
+    }).join('');
+  }else{
+    $('strs').innerHTML=inst.s.map((m,k)=>`<button class="str${lock===m?' lock':''}" data-m="${m}" aria-pressed="${lock===m}"><b>${nm(m)}<sub>${oc(m)}</sub></b><small>${inst.s.length-k}弦</small></button>`).join('');
+  }
+  curT=NaN;
+}
+const setA=v=>{A4=Math.max(415,Math.min(466,v));$('a4').textContent=`A4 = ${A4} Hz`;save()};
+
+$('go').addEventListener('click',start);
+$('inst').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;inst=INST.find(i=>i.id===b.dataset.i);lock=null;save();drawInst()});
+$('strs').addEventListener('click',e=>{const b=e.target.closest('.str');if(!b)return;const m=+b.dataset.m;lock=lock===m?null:m;if(lock!==null)tone(m);drawInst()});
+$('am').addEventListener('click',()=>setA(A4-1));
+$('ap').addEventListener('click',()=>setA(A4+1));
+$('ar').addEventListener('click',()=>setA(440));
+$('fi').addEventListener('change',async e=>{
+  const f=e.target.files[0],out=$('fres');if(!f)return;out.textContent='解析中…';
+  try{
+    const c=ensure(),ab=await f.arrayBuffer();
+    const au=await new Promise((res,rej)=>{const p=c.decodeAudioData(ab,res,rej);if(p&&p.then)p.then(res,rej)});
+    const ch=au.getChannelData(0),sr=au.sampleRate,N=4096,end=Math.min(ch.length,sr*12),fs=[];
+    for(let i=0;i+N<=end;i+=N){const r=detect(ch.subarray(i,i+N),sr);if(r)fs.push(r.f)}
+    if(fs.length<2)throw 0;
+    const fm=med(fs),mi=69+12*Math.log2(fm/A4),near=Math.round(mi),rc=Math.round((mi-near)*100);
+    if(stream)stop();
+    show(fm,true);
+    out.textContent=`結果：${nm(near)}${oc(near)}（${JP[pc(near)]}）${rc>0?'+'+rc:rc<0?'−'+(-rc):'±0'} セント、${fm.toFixed(1)} Hz。${fs.length}区間から判定しました。`;
+  }catch(err){out.textContent='音程を判定できませんでした。1音だけをはっきり鳴らした録音で試してください。'}
+  e.target.value='';
+});
+
+setA(A4);drawInst();show(null);
+}
+</script>
+</body>
+</html>
