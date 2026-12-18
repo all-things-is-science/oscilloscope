@@ -12,7 +12,9 @@
    PICTURE: the live needle dial with the note name, filling the first screen
    COLOUR and TYPE: pedal red housing, black screen, green in-tune LED, red flat/sharp; Barlow Condensed readouts, Barlow body
    LAYOUT: full-width red band with the screen centred, controls in one calm column below */
-:root{color-scheme:light dark;--bg:light-dark(#f4f2ef,#111);--ink:light-dark(#1a1a1a,#efece7);--mut:light-dark(#5d5952,#a39e96);--line:light-dark(#d8d3cb,#2f2e2c);--card:light-dark(#fff,#1c1b1a);--red:light-dark(#c3142c,#8c0f21);--acc:light-dark(#c3142c,#e0293f);--scr:#121314;--on:#36d67f;--warn:#ff5252}
+:root{color-scheme:light dark;--bg:#f4f2ef;--ink:#1a1a1a;--mut:#5d5952;--line:#d8d3cb;--card:#fff;--red:#c3142c;--acc:#c3142c;--wood:#d6bb8f;--wink:#4a3826;--scr:#121314;--on:#36d67f;--warn:#ff5252}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#111;--ink:#efece7;--mut:#a39e96;--line:#2f2e2c;--card:#1c1b1a;--red:#8c0f21;--acc:#e0293f;--wood:#4a3826;--wink:#e6d3b5}}
+:root[data-theme=dark]{--bg:#111;--ink:#efece7;--mut:#a39e96;--line:#2f2e2c;--card:#1c1b1a;--red:#8c0f21;--acc:#e0293f;--wood:#4a3826;--wink:#e6d3b5}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -56,7 +58,13 @@ button:focus-visible,.file:focus-within{outline:3px solid #4da3ff;outline-offset
 .msg{font-size:18px;font-weight:600;min-height:1.5em;margin:6px 0 10px}
 .nums{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 18px;font:500 20px "Barlow Condensed",system-ui,sans-serif;color:#bbb;font-variant-numeric:tabular-nums}
 .nums span{white-space:nowrap}
+.lvl{display:flex;align-items:center;gap:10px;justify-content:center;margin-top:14px;font-size:13px;color:#9a9a9a}
+.lvl span{width:min(220px,60%);height:8px;border-radius:4px;background:#2a2b2d;overflow:hidden}
+.lvl i{display:block;height:100%;width:0;background:#9aa0a6}
+.lvl.hot i{background:var(--on)}
 .err{background:rgba(0,0,0,.3);border-radius:12px;padding:12px 14px;font-size:15px;margin:0}
+.err p{margin:0}
+.err a{display:inline-block;margin-top:8px;color:#fff;font-weight:600}
 .go{min-height:54px;border:0;border-radius:14px;background:#fff;color:#a8112a;font:700 21px "Barlow Condensed",system-ui,"Hiragino Sans",sans-serif}
 .go.on{background:rgba(0,0,0,.3);color:#fff}
 </style>
@@ -72,8 +80,9 @@ button:focus-visible,.file:focus-within{outline:3px solid #4da3ff;outline-offset
     <div class="jp" id="jp"></div>
     <p class="msg" id="msg">「マイクを開始」を押してください</p>
     <div class="nums"><span id="hz">— Hz</span><span id="ct">± — セント</span><span id="tg"></span></div>
+    <div class="lvl" id="lvl">入力<span><i id="lv"></i></span></div>
   </div>
-  <p class="err" id="err" hidden></p>
+  <div class="err" id="err" hidden><p id="errm"></p><a id="errl" href="https://all-things-is-science.github.io/oscilloscope/tuner/" target="_blank" rel="noopener">ブラウザで開く（all-things-is-science.github.io/oscilloscope/tuner/）</a></div>
   <button class="go" id="go">マイクを開始</button>
 </div>
 </section>
@@ -92,9 +101,9 @@ button:focus-visible,.file:focus-within{outline:3px solid #4da3ff;outline-offset
 .str.act{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
 .str.lock{background:var(--acc);border-color:var(--acc);color:#fff}
 .str.lock sub,.str.lock small{color:#ffe1e5}
-.strs.kal{grid-template-columns:minmax(0,1fr);gap:6px;padding:12px 6px;border-radius:16px;background:light-dark(#d6bb8f,#4a3826)}
+.strs.kal{grid-template-columns:minmax(0,1fr);gap:6px;padding:12px 6px;border-radius:16px;background:var(--wood)}
 .krow{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:3px;align-items:start;border-top:10px solid #4d5258;border-radius:3px}
-.kcap{margin:0;font-size:13px;color:light-dark(#4a3826,#e6d3b5)}
+.kcap{margin:0;font-size:13px;color:var(--wink)}
 .tine{min-height:0;height:var(--h);padding:0 0 8px;border:0;border-radius:0 0 10px 10px;align-content:end;gap:0;background:linear-gradient(90deg,#8f959c,#f1f3f5 45%,#aab0b7);color:#1a1a1a}
 .tine i{font-style:normal;font-size:10px;line-height:1;height:10px;letter-spacing:-1px}
 .tine b{font-size:21px}
@@ -129,6 +138,7 @@ button:focus-visible,.file:focus-within{outline:3px solid #4da3ff;outline-offset
   <p class="hint">マイクが使えない時用です。1音だけを2〜3秒鳴らした録音ファイルを選ぶと、音程を判定します。</p>
   <label class="file">録音ファイルを選ぶ<input type="file" id="fi" accept="audio/*"></label>
   <p class="res" id="fres"></p>
+  <p class="hint">バージョン 2</p>
 </div>
 </section>
 
@@ -177,7 +187,7 @@ const pt=(c,r)=>{const a=(c*1.2-90)*Math.PI/180;return[(CX+r*Math.cos(a)).toFixe
 function detect(buf,sr){
   const d=sr>=40000?2:1,n=buf.length/d|0,x=new Float32Array(n);let rms=0;
   for(let i=0;i<n;i++){let s=0;for(let k=0;k<d;k++)s+=buf[i*d+k];x[i]=s/d;rms+=x[i]*x[i]}
-  if(Math.sqrt(rms/n)<0.006)return null;
+  if(Math.sqrt(rms/n)<0.004)return null;
   const fs=sr/d,maxL=Math.min(n-2,Math.ceil(fs/30)),minL=Math.floor(fs/1400),ns=new Float32Array(maxL+1);
   let m=0;for(let i=0;i<n;i++)m+=2*x[i]*x[i];
   for(let t=0;t<=maxL;t++){
@@ -231,7 +241,11 @@ function show(f,snap){
 
 function loop(){
   raf=requestAnimationFrame(loop);
+  if(ctx.state!=='running'){msg.textContent='画面をタップすると再開します';return}
   an.getFloatTimeDomainData(buf);
+  let e=0;for(let i=0;i<buf.length;i+=4)e+=buf[i]*buf[i];
+  const db=10*Math.log10(e/(buf.length/4)+1e-12),lw=Math.max(0,Math.min(100,(db+70)*1.6));
+  $('lv').style.width=lw.toFixed(0)+'%';$('lvl').classList.toggle('hot',db>-48);
   const r=detect(buf,ctx.sampleRate),now=performance.now();
   if(r){hist.push(r.f);if(hist.length>5)hist.shift();last=now}
   else if(now-last>600)hist=[];
@@ -239,10 +253,10 @@ function loop(){
 }
 
 function fail(e){
-  const n=e&&e.name,m=$('err');m.hidden=false;
-  m.textContent=n==='NotFoundError'?'マイクが見つかりませんでした。下の「録音から測る」を使ってください。'
-    :n==='NotAllowedError'||n==='SecurityError'?'マイクを使えませんでした。ブラウザでマイクを許可してください。Claudeアプリ内の表示ではマイクが使えないため、その場合はブラウザで直接開くか、下の「録音から測る」を使ってください。'
-    :'この環境ではマイクを使えません。下の「録音から測る」を使ってください。';
+  const n=e&&e.name,gh=/github\.io$/.test(location.hostname);$('err').hidden=false;$('errl').hidden=gh;
+  $('errm').textContent=n==='NotFoundError'?'マイクが見つかりませんでした。'
+    :gh?'マイクが許可されていません。iPhoneは「設定 → Safari → マイク」、Androidはアドレスバー左のアイコンから許可して、ページを再読み込みしてください。'
+    :'この画面ではマイクが使えません（Claudeアプリ内の表示はマイクが制限されています）。下のリンクからSafariやChromeで開いてください。';
 }
 
 async function start(){
@@ -253,7 +267,11 @@ async function start(){
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   }catch(e){stream=null;fail(e);return}
   try{await ctx.resume()}catch(e){}
+  /* iOS can leave a context made before the mic opened stuck; start a fresh one */
+  if(ctx.state!=='running'){try{ctx.close()}catch(e){}ctx=null;ensure();try{await ctx.resume()}catch(e){}}
   src=ctx.createMediaStreamSource(stream);an=ctx.createAnalyser();an.fftSize=4096;src.connect(an);buf=new Float32Array(an.fftSize);
+  /* Safari only feeds an analyser that leads to the speakers: route it through a silent gain */
+  const z=ctx.createGain();z.gain.value=0;an.connect(z);z.connect(ctx.destination);
   hist=[];last=0;
   $('go').textContent='マイクを停止';$('go').classList.add('on');$('st').textContent='マイク オン';$('st').classList.add('live');
   try{if(navigator.wakeLock)wl=await navigator.wakeLock.request('screen')}catch(e){}
@@ -263,7 +281,7 @@ function stop(){
   cancelAnimationFrame(raf);stream.getTracks().forEach(t=>t.stop());stream=null;
   try{src.disconnect()}catch(e){}
   try{wl&&wl.release()}catch(e){}wl=null;
-  hist=[];dc=0;
+  hist=[];dc=0;$('lv').style.width='0';
   $('go').textContent='マイクを開始';$('go').classList.remove('on');$('st').textContent='マイク オフ';$('st').classList.remove('live');
   show(null);
 }
@@ -317,6 +335,8 @@ $('fi').addEventListener('change',async e=>{
   e.target.value='';
 });
 
+document.addEventListener('pointerdown',()=>{if(ctx&&ctx.state!=='running')ctx.resume().catch(()=>{})});
+document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&stream){try{await ctx.resume()}catch(e){}try{if(navigator.wakeLock)wl=await navigator.wakeLock.request('screen')}catch(e){}}});
 setA(A4);drawInst();show(null);
 }
 </script>
